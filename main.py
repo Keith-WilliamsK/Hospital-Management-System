@@ -69,6 +69,19 @@ def main():
             print(f"  [blocked] {label}\n            -> AttributeError: {err}")
     print(f"  Allergies are exposed as a frozenset: {sarah.allergies}")
 
+    sub("Staff logins: passwords are hashed, roles limit what each person can do")
+    from hospital.demo_data import DEMO_LOGINS
+    attempt("log in with a wrong password", lambda: h.accounts.login("okello", "Wrong12345"))
+    attempt("log in as a patient (no patient accounts)", lambda: h.accounts.login("sarah", "Anything123"))
+    doctor_session = h.accounts.login("okello", DEMO_LOGINS["okello"][0])
+    print(f"  Logged in: {doctor_session.staff.name} ({doctor_session.staff.role()})")
+    attempt("a doctor creates a staff login", lambda: h.accounts.create_account(
+        doctor_session, akello, "nurse2", "Shift2026"))
+    attempt("a doctor dispenses medicine", lambda: doctor_session.require("can_dispense", "dispense medicine"))
+    print(f"  Stored password? {DEMO_LOGINS['okello'][0] in repr(vars(h.accounts.account_for(okello)))}"
+          f" - only a salted hash is kept: {h.accounts.account_for(okello)!r}")
+    h.accounts.logout(doctor_session)
+
     # =====================================================================
     heading("MILESTONE 3 - Inheritance and code reuse")
     for obj in (sarah, okello, kato, akello, mugisha):

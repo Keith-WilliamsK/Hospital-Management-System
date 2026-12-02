@@ -15,7 +15,10 @@ Assumptions (all can be changed in one place, usually a class constant):
 | Area | Assumption |
 |---|---|
 | Money | Uganda Shillings, stored as `Decimal` to 2 dp (never `float`) |
-| Identity | Phone 10–13 digits; National ID optional (children/foreigners) but unique when given; staff must be 18+ |
+| Identity | Ugandan phone numbers only (`07…`, `03…`, `04…` or `+256…`); names are letters only (plus space, `-`, `'`, `.`), max 60 characters; National ID optional (children/foreigners) but, when given, Ugandan format `CM`/`CF` + 12 characters, matching the person's sex, and unique |
+| Ages | Patients 0–120 years; staff 18–75 years |
+| Realistic amounts | Salary UGX 150,000–50,000,000; consultation fee 5,000–1,000,000; lab test 1,000–5,000,000; procedure 10,000–100,000,000; drug price ≤ 5,000,000 |
+| Staff logins | Staff only (no patient accounts). Passwords 8–64 characters with a letter and a digit, never containing the username; stored as salted hashes; 3 wrong attempts lock the account |
 | Clinic hours | Monday–Saturday, 08:00–17:00; appointments 1–120 min, booked in the future, no double-booking of doctor or patient |
 | Consultations | Doctor's fee; +50 % outside clinic hours or on Sunday |
 | Lab tests | Fixed price; ×1.5 if urgent |
@@ -41,7 +44,8 @@ hospital_project/
 │   ├── validators.py  every input rule
 │   ├── state.py       reusable state-machine mixin
 │   ├── events.py      Observer: EventBus, AuditLog, SMS, Email
-│   ├── people.py      Person → Patient / StaffMember → Doctor → Surgeon, Nurse, Pharmacist
+│   ├── people.py      Person → Patient / StaffMember → Administrator, Receptionist, Doctor → Surgeon, Nurse, Pharmacist
+│   ├── accounts.py    staff logins: UserAccount, Session, AccountManager
 │   ├── records.py     MedicalRecord, ClinicalEntry, VitalSigns
 │   ├── facilities.py  Department, Ward (+4 types), Bed
 │   ├── services.py    BillableService (+5 types)
@@ -54,7 +58,7 @@ hospital_project/
 │   ├── clock.py       SimulatedClock
 │   ├── hospital.py    Hospital facade
 │   └── demo_data.py   sample hospital for demo, console and tests
-├── tests/             85 automated tests (94 % code coverage)
+├── tests/             117 automated tests (95 % code coverage)
 ├── docs/              diagrams (PNG), design report (.docx) and slides (.pptx)
 └── tools/             scripts that regenerate the diagrams, report and slides
 ```
@@ -93,9 +97,12 @@ Each function checks one kind of input and returns a cleaned value. They are cal
 
 | Function | Why it matters |
 |---|---|
-| `to_money` | `Decimal`, 2 dp; rejects text, booleans (`True == 1` in Python!), NaN, infinity, ≤ 0 |
-| `require_name` | No empty names, no digits; also collapses repeated spaces |
-| `require_date_of_birth` | Not in the future, not over 130 years ago |
+| `to_money` | `Decimal`, 2 dp; rejects text, booleans (`True == 1` in Python!), NaN, infinity, ≤ 0, and values outside a realistic minimum/maximum (e.g. a salary of UGX 1) |
+| `require_name` | Letters only, words joined by space, `-`, `'` or `.`; 2+ letters; max 60 characters (rejects `@@ ##`, `J0hn`) |
+| `require_words` | Short descriptive text such as a specialty: words of letters, may use `&`, `/`, `-` (rejects `123!!`) |
+| `require_phone` | Real Ugandan formats only; rejects `1234567890`, `0000000000`, `0912…` |
+| `require_national_id` | Ugandan NIN pattern `CM`/`CF` + 12 letters/digits; `Person` also checks CM = male, CF = female |
+| `require_date_of_birth` | Not in the future, not over 120 years old |
 | `require_choice` | Sex ∈ {M, F}, blood group ∈ the 8 real groups |
 | `require_license` | Professional licence format such as `UMDPC-12345` |
 | `require_fraction` | Coverage and rates between 0 and 1 |
@@ -122,6 +129,8 @@ The mixin provides `_transition_to()`, `_require_state()`, `can_transition_to()`
 Person (abstract)
  ├── Patient
  └── StaffMember (abstract)
+      ├── Administrator   (registers staff, manages logins)
+      ├── Receptionist    (patients, appointments, payments)
       ├── Doctor
       │    └── Surgeon
       ├── Nurse
@@ -140,13 +149,15 @@ Person (abstract)
 | `insurance` | setter that only accepts an `InsurancePlan` | Plans can be changed (Strategy) but only to a valid plan |
 
 **Why is `StaffMember` also abstract?**
-Every employee must say how they are paid (`monthly_pay()` is abstract). It also defines **safe default permissions**: `can_prescribe = False`, `can_dispense = False`, `can_write(...) = False`. Subclasses *widen* permissions only where their profession allows. This is "secure by default": a new staff type that forgets to define permissions gets none.
+Every employee must say how they are paid (`monthly_pay()` is abstract). It also defines **safe default permissions**: `can_prescribe`, `can_dispense`, `can_operate`, `can_manage_staff`, `can_handle_front_desk`, `can_work_night_shifts` are all `False`, and `can_write(...)` returns `False`. Subclasses *widen* permissions only where their profession allows. This is "secure by default": a new staff type that forgets to define permissions gets none.
 
 **Why does `Surgeon` inherit from `Doctor`?** A surgeon *is a* doctor: they prescribe, consult and write diagnoses, so all of that is inherited for free. They add operations and an operation bonus. `Surgeon.monthly_pay()` calls `super().monthly_pay()` and adds its bonus, so if doctor pay rules change, surgeons get the change automatically.
 
 **Payroll uses the Template Method pattern.** `close_pay_period()` is fixed in `StaffMember`: compute `monthly_pay()`, then call the `_reset_period()` hook. Each subclass fills in only the parts that differ.
 
-**Why is the nurse night-shift limit in `Nurse`?** It is a rule about nurses' work (safety and labour law), so it belongs with the nurse's data.
+**Why is the nurse night-shift limit in `Nurse`?** It is a rule about nurses' work (safety and labour law), so it belongs with the nurse's data. Nurses sign up for night shifts by date: a past date or the same night twice is refused.
+
+**Why does `Administrator` have no clinical permissions?** Running the hospital's system does not make someone qualified to diagnose or prescribe. The administrator has "overall power" over *staff and logins*, not over patients' treatment.
 
 ---
 
@@ -179,6 +190,7 @@ Ward (abstract) ── GeneralWard, PaediatricWard, MaternityWard, IntensiveCare
 - **Why is clash-checking in `Scheduler` and not in `Appointment`?** An appointment cannot see other appointments. Only the object that holds *all* of them can detect a double booking. This is the "information expert" principle: put a rule where the data it needs lives.
 - Cancelled and no-show appointments free their slot automatically, because only *active* appointments are checked.
 - `free_slots()` lists the times a doctor is available, which is useful for a booking screen.
+- **Assigning a free doctor.** `Hospital.free_doctors(start)` lists every doctor with no appointment in that slot (optionally by specialty), **least busy that day first**, so work is shared fairly. `book_with_free_doctor()` books the first of them, and `book_next_available()` searches forward slot by slot (skipping closed hours, Sundays and times when the *patient* is already booked) for the earliest time any suitable doctor is free. The receptionist never has to guess who is free, and every booking still goes through the same `Scheduler.book()` rules.
 
 ---
 
@@ -267,15 +279,42 @@ It publishes events after each successful action, and only then, so the audit lo
 
 ---
 
+## 13b. Staff logins — `accounts.py`
+
+Only hospital staff use the system, so only `StaffMember` objects can have a login (a `Patient` is refused).
+
+| Class | Responsibility |
+|---|---|
+| `UserAccount` | One login per staff member. Stores the password only as a **salted PBKDF2 hash** (the password itself is never kept). Counts wrong attempts and **locks after 3**. |
+| `Session` | Returned by a successful login. `session.require("can_prescribe")` asks the logged-in staff member's role (polymorphism) and refuses if the role doesn't allow it, or if the session has ended. |
+| `AccountManager` | `login()`/`logout()`. Only a session whose staff member has `can_manage_staff` (the Administrator) can create accounts, reset passwords or (de)activate accounts. |
+
+How it fits together:
+1. **Bootstrap:** `create_first_administrator()` works only once, when there are no accounts yet, and only for an `Administrator`.
+2. **The administrator registers staff:** `Hospital.register_staff(session, member, department, username, password)` checks the username and password *first*, then hires and creates the login: all or nothing.
+3. **Each person logs in and sees only their role's menu** in `cli.py`. Each menu item also calls `session.require(...)`, so the rule is enforced by the objects, not just by hiding buttons.
+4. **Security details:** the same "wrong username or password" message is given for an unknown user and a wrong password (so attackers can't discover usernames); password checks use a constant-time comparison; every login, failed login, lock and reset is published to the audit log.
+
+| Role | Main actions after login |
+|---|---|
+| Administrator | register staff (with login), list staff, reset passwords / unlock, deactivate accounts, payroll, reports, front-desk tasks |
+| Receptionist | register patients, **assign a free doctor** (earliest free, free at a chosen time, by specialty) or book by hand, check in / cancel appointments, invoices, payments, emergency queue |
+| Doctor | my appointments, start/finish consultations, records, lab tests, prescriptions, admit / transfer / discharge, next emergency patient |
+| Surgeon | everything a doctor does + record operations |
+| Nurse | sign up for night shifts, my shifts, vital signs, nursing notes, ward overview |
+| Pharmacist | prescriptions waiting, dispense, stock levels, receive stock |
+
+---
+
 ## 14. Milestone checklist — where to point the examiner
 
 | Milestone | Evidence |
 |---|---|
-| **1 – OO design & UML** | §1 assumptions; `docs/class_diagram_overview.png` (all 47 main classes); `docs/uml_1/2/3*.png` (attributes, methods, visibility, abstract in italics, multiplicity); `docs/state_machines.png`; relationship table in the report |
+| **1 – OO design & UML** | §1 assumptions; `docs/class_diagram_overview.png` (all 52 main classes); `docs/uml_1/2/3*.png` (attributes, methods, visibility, abstract in italics, multiplicity); `docs/state_machines.png`; relationship table in the report |
 | **2 – Encapsulation & abstraction** | private `__` attributes + getter-only properties; validated setters; read-only tuple/frozenset views; abstract `Person`, `StaffMember`, `Ward`, `BillableService`, `InsurancePlan`, `EventListener`; `validators.py`; the facade hides all internals |
 | **3 – Inheritance & reuse** | 6 hierarchies (people, wards, services, insurance, listeners, notifiers); 2-level `Surgeon → Doctor → StaffMember`; `super()` extension; mixin reuse; risks in §15 |
 | **4 – Polymorphism** | `cost()`, `insurer_share()`, `monthly_pay()`, `can_write()/can_prescribe/can_dispense`, `_eligibility_problem()`, `notify()`, `role()/introduce()` |
-| **5 – Integrity & testing** | 4 state machines; no overpayment; no negative stock; no double booking, double admission or shared beds; allergy & controlled-drug checks; atomic dispensing and transfers; immutable records; 85 tests, 94 % coverage |
+| **5 – Integrity & testing** | 4 state machines; no overpayment; no negative stock; no double booking, double admission or shared beds; allergy & controlled-drug checks; atomic dispensing and transfers; immutable records; locked accounts and role permissions; 117 tests, 95 % coverage |
 
 ---
 
@@ -309,7 +348,7 @@ Adding new behaviour means adding one class, with no edits elsewhere (Open/Close
 ```bash
 python3 -m unittest discover -s tests -t . -v
 ```
-**85 tests, all passing, about 94 % of lines executed** (measured with `coverage`). The tests are grouped by subsystem: people, records, scheduling, inpatient, pharmacy, billing, and events/triage/facade. Key points:
+**117 tests, all passing, about 95 % of lines executed** (measured with `coverage`). The tests are grouped by subsystem: people, records, scheduling, inpatient, pharmacy, billing, and events/triage/facade. Key points:
 - **Negative tests**: every rule is tested by trying to break it.
 - **"Nothing changed" tests**: after a failed dispense, stock is unchanged; after a failed admission, the record is empty; after a failed transfer, the patient keeps their bed.
 - **Exact-value tests** for money: after-hours surcharge, co-pay, annual limit split, midnight census, FEFO batch quantities, payroll.
@@ -325,4 +364,4 @@ python3 -m unittest discover -s tests -t . -v
 - **Python has no true private.** Double underscores trigger name-mangling, and together with getter-only properties this prevents accidental misuse. The design and the tests enforce the discipline.
 - **Composition vs aggregation here?** A medical record, a ward's beds, invoice lines and stock batches cannot exist without their owner (composition). Staff, wards in a department, and registered patients exist independently (aggregation).
 - **Where is the most important integrity rule?** Patient safety: the allergy check when a prescription is created, plus immutable medical records.
-- **What would you add next?** A database (SQLite, with the same classes), user login with role-based access, lab-result workflow, appointment reminders via a scheduler, and a web front-end on top of the same `Hospital` facade.
+- **What would you add next?** A database (SQLite, with the same classes), two-factor login, lab-result workflow, appointment reminders via a scheduler, and a web front-end on top of the same `Hospital` facade.

@@ -3,6 +3,8 @@
 Person (abstract)
  ├── Patient
  └── StaffMember (abstract)
+      ├── Administrator   – overall power: registers staff and manages their logins
+      ├── Receptionist    – front desk: patients, appointments, payments
       ├── Doctor
       │    └── Surgeon
       ├── Nurse
@@ -17,7 +19,7 @@ from .exceptions import ValidationError
 from .records import EntryType, MedicalRecord
 from .validators import (BLOOD_GROUPS, SEXES, require_choice, require_date_of_birth,
                          require_email, require_license, require_name, require_national_id,
-                         require_phone, require_text, to_money)
+                         require_phone, require_text, require_words, to_money)
 
 
 class Person(ABC):
@@ -30,6 +32,10 @@ class Person(ABC):
         self.__phone = require_phone(phone)
         self.__email = require_email(email)
         self.__national_id = require_national_id(national_id)
+        if self.__national_id and self.__national_id[1] != self.__sex:
+            raise ValidationError(  # Ugandan NINs start CM for males and CF for females
+                f"national ID {self.__national_id} is a {'male' if self.__national_id[1] == 'M' else 'female'} "
+                f"ID but sex is {self.__sex}")
 
     # read-only identity -----------------------------------------------------
     @property
@@ -157,13 +163,16 @@ class StaffMember(Person):
 
     _ids = count(1)
     ROLE = "Staff"
+    MIN_AGE, MAX_AGE = 18, 75                        # working age
+    MIN_SALARY, MAX_SALARY = 150_000, 50_000_000     # realistic monthly salary range (UGX)
 
     def __init__(self, name, date_of_birth, sex, phone, base_salary, email=None, national_id=None):
         super().__init__(name, date_of_birth, sex, phone, email, national_id)
-        if self.age() < 18:
-            raise ValidationError("staff must be at least 18 years old")
+        if not self.MIN_AGE <= self.age() <= self.MAX_AGE:
+            raise ValidationError(f"staff must be aged {self.MIN_AGE} to {self.MAX_AGE}, got {self.age()}")
         self.__staff_id = f"S{next(StaffMember._ids):04d}"
-        self.__base_salary = to_money(base_salary, "base salary")
+        self.__base_salary = to_money(base_salary, "base salary", minimum=self.MIN_SALARY,
+                                      maximum=self.MAX_SALARY)
         self.__department = None
 
     @property
@@ -188,6 +197,24 @@ class StaffMember(Person):
 
     @property
     def can_dispense(self) -> bool:
+        return False
+
+    @property
+    def can_operate(self) -> bool:
+        return False
+
+    @property
+    def can_manage_staff(self) -> bool:
+        """Register staff and manage their login accounts."""
+        return False
+
+    @property
+    def can_handle_front_desk(self) -> bool:
+        """Register patients, book appointments and take payments."""
+        return False
+
+    @property
+    def can_work_night_shifts(self) -> bool:
         return False
 
     def can_write(self, entry_type) -> bool:
@@ -215,16 +242,50 @@ class StaffMember(Person):
         return f"{self.name} ({self.role()}, {self.staff_id}, {dept})"
 
 
+class Administrator(StaffMember):
+    """The person with overall power over staff: registers employees and manages their logins.
+
+    Deliberately has NO clinical permissions: running the hospital's system does not make
+    someone qualified to diagnose or prescribe.
+    """
+    ROLE = "Administrator"
+
+    @property
+    def can_manage_staff(self):
+        return True
+
+    @property
+    def can_handle_front_desk(self):
+        return True
+
+    def monthly_pay(self):
+        return self.base_salary
+
+
+class Receptionist(StaffMember):
+    """Front desk: registers patients, books appointments and takes payments."""
+    ROLE = "Receptionist"
+
+    @property
+    def can_handle_front_desk(self):
+        return True
+
+    def monthly_pay(self):
+        return self.base_salary
+
+
 class Doctor(StaffMember):
     ROLE = "Doctor"
     PER_CONSULTATION_BONUS = Decimal("5000.00")
+    MIN_FEE, MAX_FEE = 5_000, 1_000_000
 
     def __init__(self, name, date_of_birth, sex, phone, base_salary, specialty, license_no,
                  consultation_fee, email=None, national_id=None):
         super().__init__(name, date_of_birth, sex, phone, base_salary, email, national_id)
-        self.__specialty = require_text(specialty, "specialty")
+        self.__specialty = require_words(specialty, "specialty")
         self.__license = require_license(license_no)
-        self.__fee = to_money(consultation_fee, "consultation fee")
+        self.__fee = to_money(consultation_fee, "consultation fee", minimum=self.MIN_FEE,
+                              maximum=self.MAX_FEE)
         self.__consultations = 0
 
     @property
@@ -278,6 +339,10 @@ class Surgeon(Doctor):
     def _record_operation(self):             # called by ProcedureService
         self.__operations += 1
 
+    @property
+    def can_operate(self):
+        return True
+
     def monthly_pay(self):
         return super().monthly_pay() + self.PER_OPERATION_BONUS * self.__operations
 
@@ -295,14 +360,32 @@ class Nurse(StaffMember):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.__night_shifts = 0
+        self.__shift_dates = set()
 
     @property
     def night_shifts_this_period(self):
         return self.__night_shifts
 
-    def record_night_shift(self):
+    @property
+    def night_shift_dates(self):
+        return tuple(sorted(self.__shift_dates))
+
+    @property
+    def can_work_night_shifts(self):
+        return True
+
+    def record_night_shift(self, on=None, today=None):
+        """Sign up for (or record) a night shift. With a date: no past dates and no date twice."""
         if self.__night_shifts >= self.MAX_NIGHT_SHIFTS:
             raise ValidationError(f"{self.name} has reached {self.MAX_NIGHT_SHIFTS} night shifts")
+        if on is not None:
+            if not isinstance(on, date):
+                raise ValidationError("shift date must be a date")
+            if on < (today or date.today()):
+                raise ValidationError("you cannot sign up for a night shift in the past")
+            if on in self.__shift_dates:
+                raise ValidationError(f"{self.name} is already on the night shift on {on}")
+            self.__shift_dates.add(on)
         self.__night_shifts += 1
 
     def can_write(self, entry_type):
@@ -313,6 +396,7 @@ class Nurse(StaffMember):
 
     def _reset_period(self):
         self.__night_shifts = 0
+        self.__shift_dates.clear()
 
 
 class Pharmacist(StaffMember):

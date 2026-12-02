@@ -4,13 +4,14 @@ Callers (main.py, cli.py, tests) talk to Hospital; Hospital delegates to the
 Scheduler, Pharmacy, wards, EmergencyQueue and Invoice classes, collects each
 patient's billable services, and publishes events to the EventBus.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
+from .accounts import AccountManager
 from .admissions import Admission
 from .billing import Invoice, InvoiceStatus
 from .events import AuditLog, EventBus
-from .exceptions import CapacityError, DuplicateRecordError, ValidationError
+from .exceptions import CapacityError, DuplicateRecordError, SchedulingConflictError, ValidationError
 from .facilities import Department, Ward
 from .pharmacy import Pharmacy, Prescription
 from .people import Doctor, Patient, StaffMember
@@ -31,9 +32,11 @@ class Hospital:
         self.__departments = {}
         self.__admissions = []
         self.__invoices = []
+        self.__prescriptions = []
         self.__unbilled = {}                     # patient_id -> [BillableService]
         self.events = EventBus(clock)
         self.audit = self.events.subscribe(AuditLog())
+        self.accounts = AccountManager(self.events, clock)   # staff logins
         self.scheduler = Scheduler()
         self.pharmacy = Pharmacy()
         self.emergency = EmergencyQueue()
@@ -66,6 +69,10 @@ class Hospital:
     def invoices(self):
         return tuple(self.__invoices)
 
+    @property
+    def prescriptions(self):
+        return tuple(self.__prescriptions)
+
     def wards(self):
         return [w for d in self.__departments.values() for w in d.wards]
 
@@ -97,6 +104,13 @@ class Hospital:
         self._require_department(department).add_staff(member)
         self.__staff[member.staff_id] = member
         return member
+
+    def register_staff(self, session, member, department, username, password):
+        """Administrator only: employ a new staff member AND create their login, all or nothing."""
+        session.require("can_manage_staff", "register staff")
+        self.accounts.check_new_account(member, username, password)   # validate before changing anything
+        self.hire(member, department)
+        return self.accounts.create_account(session, member, username, password)
 
     def find_staff(self, staff_id):
         try:
@@ -175,6 +189,59 @@ class Hospital:
                             id=appt.appointment_id)
         return appt
 
+    # assigning free doctors (front desk) -------------------------------------
+    def doctors(self, specialty=None):
+        """Employed doctors (surgeons included), optionally only those whose specialty matches."""
+        found = [s for s in self.__staff.values() if isinstance(s, Doctor)]
+        if specialty:
+            wanted = require_text(specialty, "specialty").lower()
+            found = [d for d in found if wanted in d.specialty.lower()]
+        return found
+
+    def free_doctors(self, start, duration_minutes=30, specialty=None):
+        """Doctors free for the whole slot, least busy that day first (so work is shared fairly)."""
+        free = self.scheduler.free_doctors(self.doctors(specialty), start, duration_minutes)
+        return sorted(free, key=lambda d: (len(self.scheduler.for_doctor(d, start.date())), d.name))
+
+    def book_with_free_doctor(self, patient, start, duration_minutes=30, reason="Consultation", specialty=None):
+        """Book the patient with whichever suitable doctor is free at `start` (the least busy one)."""
+        self._require_patient(patient)
+        if not self.doctors(specialty):
+            raise SchedulingConflictError(f"the hospital has no {specialty or ''} doctor".replace("  ", " "))
+        free = self.free_doctors(start, duration_minutes, specialty)
+        if not free:
+            raise SchedulingConflictError(
+                f"no {specialty + ' ' if specialty else ''}doctor is free at {start:%a %d %b %H:%M}")
+        return self.book_appointment(patient, free[0], start, duration_minutes, reason)
+
+    def next_available(self, duration_minutes=30, specialty=None, after=None, days_ahead=14, step_minutes=30):
+        """The earliest (start, doctor) when a suitable doctor is free, searching forward from `after`."""
+        if not self.doctors(specialty):
+            raise SchedulingConflictError(f"the hospital has no {specialty or ''} doctor".replace("  ", " "))
+        after = after or self.now()
+        day = after.date()
+        for _ in range(days_ahead + 1):
+            cursor = datetime.combine(day, self.scheduler.OPENING)
+            while cursor.date() == day:
+                if cursor > after and self.scheduler.is_open(cursor, duration_minutes):
+                    free = self.free_doctors(cursor, duration_minutes, specialty)
+                    if free:
+                        return cursor, free[0]
+                cursor += timedelta(minutes=step_minutes)
+            day += timedelta(days=1)
+        raise SchedulingConflictError(f"no doctor is free in the next {days_ahead} days")
+
+    def book_next_available(self, patient, duration_minutes=30, reason="Consultation", specialty=None):
+        """Book the patient at the earliest time any suitable doctor is free."""
+        self._require_patient(patient)
+        after = self.now()
+        while True:                                    # skip times when the PATIENT is already busy
+            start, doctor = self.next_available(duration_minutes, specialty, after)
+            try:
+                return self.book_appointment(patient, doctor, start, duration_minutes, reason)
+            except SchedulingConflictError:
+                after = start
+
     def cancel_appointment(self, appointment, reason):
         appointment.cancel(reason, at=self.now())
         self.events.publish("appointment.cancelled", patient=appointment.patient.name,
@@ -224,7 +291,9 @@ class Hospital:
     def prescribe(self, patient, doctor, items):
         self._require_patient(patient)
         self._require_staff(doctor)
-        return Prescription(patient, doctor, items, at=self.now())
+        rx = Prescription(patient, doctor, items, at=self.now())
+        self.__prescriptions.append(rx)
+        return rx
 
     def dispense(self, prescription, pharmacist):
         self._require_staff(pharmacist)

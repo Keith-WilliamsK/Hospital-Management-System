@@ -47,3 +47,7 @@ class OverpaymentError(HospitalError):
 
 class DuplicateRecordError(HospitalError):
     """A record with the same unique identity already exists."""
+
+
+class AuthenticationError(HospitalError):
+    """Login failed: wrong username/password, locked or deactivated account, or an ended session."""

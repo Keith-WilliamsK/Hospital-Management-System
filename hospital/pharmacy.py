@@ -14,10 +14,12 @@ from .validators import require_positive_int, require_text, to_money
 
 
 class Drug:
+    MAX_UNIT_PRICE = 5_000_000
+
     def __init__(self, code, name, unit_price, form="tablet", allergen_class=None, controlled=False):
         self.__code = require_text(code, "drug code").upper()
         self.__name = require_text(name, "drug name")
-        self.__price = to_money(unit_price, "unit price")
+        self.__price = to_money(unit_price, "unit price", maximum=self.MAX_UNIT_PRICE)
         self.__form = require_text(form, "dosage form")
         self.__allergen_class = require_text(allergen_class, "allergen class") if allergen_class else None
         self.__controlled = bool(controlled)
@@ -34,12 +36,14 @@ class Drug:
 
 
 class StockBatch:
+    MAX_QUANTITY = 100_000
+
     def __init__(self, drug, batch_no, quantity, expiry):
         if not isinstance(expiry, date):
             raise ValidationError("expiry must be a date")
         self.__drug = drug
         self.__batch_no = require_text(batch_no, "batch number").upper()
-        self.__quantity = require_positive_int(quantity, "quantity")
+        self.__quantity = require_positive_int(quantity, "quantity", maximum=self.MAX_QUANTITY)
         self.__expiry = expiry
 
     drug = property(lambda self: self.__drug)

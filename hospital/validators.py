@@ -11,16 +11,23 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from .exceptions import InvalidAmountError, ValidationError
 
 CENTS = Decimal("0.01")
-_PHONE = re.compile(r"^\+?\d{10,13}$")
-_NIN = re.compile(r"^[A-Z0-9]{14}$")
+# Ugandan numbers: 07X/03X/04X followed by 7 digits, or the same without the 0 after +256 / 256.
+_PHONE = re.compile(r"^(?:0|\+?256)[347]\d{8}$")
+# Ugandan National Identification Number: CM (male) or CF (female) followed by 12 letters/digits.
+_NIN = re.compile(r"^C[MF][A-Z0-9]{12}$")
+# Letters (any alphabet) separated by single spaces, hyphens, apostrophes or full stops, e.g. "Dr. Ruth O'Neil-Nankya".
+_NAME = re.compile(r"^[^\W\d_]+(?:[ .'\-]{1,2}[^\W\d_]+)*\.?$")
+_WORDS = re.compile(r"^[^\W\d_]+(?:(?: ?[&/\-] ?| )[^\W\d_]+)*$")
+MAX_NAME_LENGTH = 60
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 _LICENSE = re.compile(r"^[A-Z]{2,6}-\d{4,6}$")
 BLOOD_GROUPS = frozenset({"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"})
 SEXES = frozenset({"M", "F"})
 
 
-def to_money(value, field="amount", allow_zero=False) -> Decimal:
-    """Convert to a 2-dp Decimal. Rejects bools, text, NaN/inf, negatives and (by default) zero."""
+def to_money(value, field="amount", allow_zero=False, minimum=None, maximum=None) -> Decimal:
+    """Convert to a 2-dp Decimal. Rejects bools, text, NaN/inf, negatives, zero (by default)
+    and, when given, values outside a realistic [minimum, maximum] range."""
     if isinstance(value, bool):
         raise InvalidAmountError(f"{field} must be a number, not a boolean")
     try:
@@ -32,6 +39,10 @@ def to_money(value, field="amount", allow_zero=False) -> Decimal:
     amount = amount.quantize(CENTS, rounding=ROUND_HALF_UP)
     if amount < 0 or (amount == 0 and not allow_zero):
         raise InvalidAmountError(f"{field} must be greater than zero, got {amount}")
+    if minimum is not None and amount < Decimal(str(minimum)):
+        raise InvalidAmountError(f"{field} of {amount:,.2f} is unrealistically low (minimum {Decimal(str(minimum)):,.2f})")
+    if maximum is not None and amount > Decimal(str(maximum)):
+        raise InvalidAmountError(f"{field} of {amount:,.2f} is unrealistically high (maximum {Decimal(str(maximum)):,.2f})")
     return amount
 
 
@@ -47,18 +58,34 @@ def require_text(value, field) -> str:
 
 
 def require_name(value, field="name") -> str:
+    """A person's name: letters only, words joined by spaces, hyphens, apostrophes or full stops."""
     name = require_text(value, field)
     if any(ch.isdigit() for ch in name):
         raise ValidationError(f"{field} cannot contain digits: {name!r}")
-    if len(name) < 2:
+    if sum(ch.isalpha() for ch in name) < 2:
         raise ValidationError(f"{field} is too short: {name!r}")
+    if len(name) > MAX_NAME_LENGTH:
+        raise ValidationError(f"{field} is longer than {MAX_NAME_LENGTH} characters")
+    if not _NAME.match(name):
+        raise ValidationError(f"{field} may only contain letters, spaces, hyphens, apostrophes and full stops: {name!r}")
     return name
 
 
+def require_words(value, field, max_length=60) -> str:
+    """Short descriptive text such as a medical specialty: letters and spaces (plus & / -), no digits or symbols."""
+    text = require_text(value, field)
+    if len(text) > max_length or not _WORDS.match(text) or sum(ch.isalpha() for ch in text) < 2:
+        raise ValidationError(f"{field} must be words made of letters (max {max_length} characters): {text!r}")
+    return text
+
+
 def require_phone(value) -> str:
-    phone = require_text(value, "phone").replace(" ", "")
+    """A Ugandan phone number, e.g. 0772123456, +256772123456 or 256772123456 (spaces/dashes ignored)."""
+    phone = require_text(value, "phone").replace(" ", "").replace("-", "")
     if not _PHONE.match(phone):
-        raise ValidationError(f"invalid phone number: {value!r}")
+        raise ValidationError(f"invalid phone number {value!r}: use 07XXXXXXXX, 03XXXXXXXX, 04XXXXXXXX or +256XXXXXXXXX")
+    if len(set(phone[-7:])) == 1:
+        raise ValidationError(f"invalid phone number {value!r}: the number is not realistic")
     return phone
 
 
@@ -76,7 +103,7 @@ def require_national_id(value):
         return None  # children and some foreigners have no NIN
     nin = require_text(value, "national ID").upper()
     if not _NIN.match(nin):
-        raise ValidationError(f"national ID must be 14 letters/digits: {value!r}")
+        raise ValidationError(f"national ID must start with CM or CF followed by 12 letters/digits: {value!r}")
     return nin
 
 
@@ -87,14 +114,18 @@ def require_license(value) -> str:
     return lic
 
 
+MAX_AGE = 120
+
+
 def require_date_of_birth(value, today=None) -> date:
     today = today or date.today()
     if not isinstance(value, date):
         raise ValidationError("date of birth must be a date")
     if value > today:
         raise ValidationError("date of birth cannot be in the future")
-    if today.year - value.year > 130:
-        raise ValidationError("date of birth is unrealistically old")
+    age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
+    if age > MAX_AGE:
+        raise ValidationError(f"date of birth gives an age of {age}, which is unrealistic (maximum {MAX_AGE})")
     return value
 
 

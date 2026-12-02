@@ -109,7 +109,7 @@ class TestHospitalFacade(HospitalFixture, unittest.TestCase):
             self.h.find_patient("P99999")
         stranger = patient("Not Registered")
         with self.assertRaises(ValidationError):
-            self.h.charge(stranger, LabTestService("FBC", 1))
+            self.h.charge(stranger, LabTestService("FBC", 10_000))
         other = Hospital("Other Hospital")
         dept = other.add_department("Medicine")
         with self.assertRaises(ValidationError):
@@ -117,7 +117,7 @@ class TestHospitalFacade(HospitalFixture, unittest.TestCase):
 
     def test_payroll_and_report(self):
         slips = self.h.run_payroll()
-        self.assertEqual(len(slips), 5)
+        self.assertEqual(len(slips), 7)              # 5 clinical staff + administrator + receptionist
         self.assertIn("Management Report", self.h.report())
 
     def test_simulated_clock(self):

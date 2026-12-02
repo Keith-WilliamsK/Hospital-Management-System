@@ -129,8 +129,8 @@ s.addText("Hospital Management System", { x: X0, y: 1.5, w: CW, h: 1.2, fontSize
   margin: 0, isTextBox: true });
 s.addText("An object-oriented design and implementation in Python 3: patients, staff, records, wards, pharmacy, triage and insured billing.",
   { x: X0, y: 2.75, w: 10.5, h: 0.8, fontSize: 18, color: COL.onDarkMuted, margin: 0, isTextBox: true });
-[["47", "main classes in 17 modules"], ["7", "design patterns"], ["85", "automated tests, all passing"],
- ["94%", "of code exercised by tests"]].forEach(([num, label], i) => {
+[["52", "main classes in 18 modules"], ["7", "design patterns"], ["117", "automated tests, all passing"],
+ ["95%", "of code exercised by tests"]].forEach(([num, label], i) => {
   const w = (CW - 0.9) / 4;
   s.addText([{ text: num, options: { fontSize: 40, bold: true, color: COL.coral, breakLine: true } },
              { text: label, options: { fontSize: 14, color: COL.onDarkMuted } }],
@@ -145,10 +145,10 @@ s = slide("team", "CONTENT_LIGHT", null, "Introduction · Member 1", "Six member
 table(s, [["Member", "Name · Reg. No.", "Presents", "Slides"],
   ["1", "[Name · Reg. No.]", "Problem, patient journey, architecture", "1–5"],
   ["2", "[Name · Reg. No.]", "Milestone 1 · Design & UML", "6–8"],
-  ["3", "[Name · Reg. No.]", "Milestone 2 · Encapsulation & abstraction", "9–10"],
-  ["4", "[Name · Reg. No.]", "Milestone 3 · Inheritance & reuse", "11–12"],
-  ["5", "[Name · Reg. No.]", "Milestone 4 · Polymorphism & patterns", "13–15"],
-  ["6", "[Name · Reg. No.]", "Milestone 5 · Integrity, testing, live demo", "16–19"]], TOP, [1.3, 3.4, 5.4, 2.033], { size: 15 });
+  ["3", "[Name · Reg. No.]", "Milestone 2 · Encapsulation, validation, logins", "9–11"],
+  ["4", "[Name · Reg. No.]", "Milestone 3 · Inheritance & reuse", "12–13"],
+  ["5", "[Name · Reg. No.]", "Milestone 4 · Polymorphism & patterns", "14–16"],
+  ["6", "[Name · Reg. No.]", "Milestone 5 · Integrity, testing, live demo", "17–20"]], TOP, [1.3, 3.4, 5.4, 2.033], { size: 15 });
 
 // ---------------------------------------------------------------- 3 problem
 s = slide("problem", "CONTENT_TINT", null, "The problem · Member 1", "In a hospital, small data errors hurt people");
@@ -184,23 +184,23 @@ grid(s, [
 ], 3, 4.05, 2.0);
 
 // ---------------------------------------------------------------- 5 architecture
-s = slide("architecture", "CONTENT_TINT", null, "Architecture · Member 1", "One facade, eight subsystems, 17 modules");
+s = slide("architecture", "CONTENT_TINT", null, "Architecture · Member 1", "One facade, eight subsystems, 18 modules");
 grid(s, [
   { title: "People", body: "people.py · records.py" },
   { title: "Clinical", body: "facilities.py · scheduling.py · admissions.py" },
   { title: "Pharmacy", body: "pharmacy.py" },
   { title: "Billing", body: "services.py · insurance.py · billing.py" },
   { title: "Emergency", body: "triage.py" },
-  { title: "Events", body: "events.py" },
+  { title: "Events & logins", body: "events.py · accounts.py" },
   { title: "Foundations", body: "exceptions · validators · state · clock" },
   { title: "Hospital facade", body: "hospital.py: the one entry point", hot: true },
 ], 4, TOP, 1.55);
 lead(s, "The model never prints or reads input. main.py and cli.py only display; every rule lives in the hospital package.", 5.45);
 
 // ---------------------------------------------------------------- 6 class diagram
-s = slide("m1-overview", "CONTENT_LIGHT", "Milestone 1 · Member 2", "Milestone 1 · Design & UML · Member 2", "Class diagram: all 47 classes");
+s = slide("m1-overview", "CONTENT_LIGHT", "Milestone 1 · Member 2", "Milestone 1 · Design & UML · Member 2", "Class diagram: all 52 classes");
 picture(s, "class_diagram_overview_wide.png", X0, TOP, CW, 4.1,
-  "Class diagram of all 47 classes in six panels: people and records; wards, admissions and appointments; pharmacy; billing and insurance; links between the groups; system classes");
+  "Class diagram of all 52 classes in six panels: people and records; wards, admissions and appointments; pharmacy; billing and insurance; links between the groups; system classes");
 lead(s, "Classes grouped by area, one panel each; the “links” panel shows how the areas connect.", 6.0);
 
 // ---------------------------------------------------------------- 7 relationships
@@ -244,7 +244,21 @@ table(s, [["Input we tried", "What the system answered"],
   ["Doctor licence “12345”", "ValidationError: must look like UMDPC-12345"],
   ["Payment of −5 or “ten”", "InvalidAmountError: must be a positive number"],
   ["Same national ID twice", "DuplicateRecordError: already registered"]], TOP, [4.4, 7.733]);
-lead(s, "One validators module, 11 custom exception types, all checked before anything is stored.", 5.9);
+lead(s, "One validators module, 12 custom exception types, all checked before anything is stored.", 5.9);
+
+// ---------------------------------------------------------------- 11 logins
+s = slide("m2-logins", "CONTENT_TINT", null, "Milestone 2 · Staff logins · Member 3", "Staff log in; each role sees only its own actions");
+table(s, [["Role", "After logging in, they can…"],
+  ["Administrator", "register staff and create their logins, reset passwords, deactivate accounts, payroll, reports"],
+  ["Receptionist", "register patients, assign the earliest free doctor, check in appointments, payments"],
+  ["Doctor / Surgeon", "see my appointments, consult, prescribe, admit and discharge (surgeon: operations)"],
+  ["Nurse", "sign up for night shifts, record vital signs, write nursing notes"],
+  ["Pharmacist", "see waiting prescriptions, dispense, manage stock"]], TOP, [2.4, 4.733], { size: 13 });
+[["Passwords never stored", "Only a salted hash, in a private attribute. verify() is the only way to check one."],
+ ["3 wrong tries = locked", "Only the administrator can reset and unlock an account."],
+ ["Enforced in the model", "Every action calls session.require(permission) first, not just a hidden menu."]]
+  .forEach(([t, b], i) => card(s, 7.9, TOP + i * 1.45, 4.833, 1.3, { title: t, body: b, titleSize: 17 }));
+lead(s, "Patients don’t log in. The administrator has overall power over staff and logins, but no clinical powers.", 6.3, undefined, 15);
 
 // ---------------------------------------------------------------- 11 hierarchies
 s = slide("m3-hierarchies", "CONTENT_TINT", "Milestone 3 · Member 4", "Milestone 3 · Inheritance & reuse · Member 4",
@@ -328,8 +342,8 @@ picture(s, "state_machines.png", X0, TOP, 6.6, 4.95,
 
 // ---------------------------------------------------------------- 18 testing
 s = slide("m5-tests", "CONTENT_TINT", null, "Milestone 5 · Testing · Member 6", "Tested by trying to break every rule");
-[["85", "automated unit and end-to-end tests"], ["0", "failures: the full suite passes in under a second"],
- ["94%", "of all code lines executed by the tests"]].forEach(([n, l], i) => {
+[["117", "automated unit and end-to-end tests"], ["0", "failures: the full suite passes in seconds"],
+ ["95%", "of all code lines executed by the tests"]].forEach(([n, l], i) => {
   const w = (CW - 0.6) / 3;
   s.addText([{ text: n, options: { fontSize: 44, bold: true, color: COL.teal, breakLine: true } },
              { text: l, options: { fontSize: 14, color: COL.muted } }],
@@ -344,9 +358,9 @@ grid(s, [
 
 // ---------------------------------------------------------------- 19 demo
 s = slide("demo", "CONTENT_DARK", null, "Live demo · Member 6", "Try to break it");
-[["1 · Run the tests", ["python -m unittest", "  discover -s tests -t ."], "Ran 85 tests … OK"],
+[["1 · Run the tests", ["python -m unittest", "  discover -s tests -t ."], "Ran 117 tests … OK"],
  ["2 · Scripted demo", ["python main.py"], "One section per milestone, every blocked action shown."],
- ["3 · Your turn", ["python cli.py"], "Suggest any input: overpay, double-book, wrong ward."]].forEach(([tag, cmd, txt], i) => {
+ ["3 · Your turn", ["python cli.py"], "Log in as any role and try to break it: overpay, double-book, wrong password."]].forEach(([tag, cmd, txt], i) => {
   const w = (CW - 0.6) / 3, x = X0 + i * (w + 0.3);
   s.addShape(pres.ShapeType.rect, { x, y: TOP, w, h: 3.0, fill: { color: COL.darkCard }, line: { color: COL.darkLine } });
   s.addText(tag.toUpperCase(), { x: x + 0.2, y: TOP + 0.15, w: w - 0.4, h: 0.3, fontSize: 11, bold: true, charSpacing: 1,
@@ -361,10 +375,10 @@ lead(s, "The console has no validation of its own. Every refusal you see comes f
 s = slide("close", "CLOSING", "Summary", "Summary · All members", null);
 s.addText("Mistakes made impossible by design.", { x: X0, y: 1.6, w: CW, h: 1.6, fontSize: 48, bold: true, color: COL.onDark,
   margin: 0, isTextBox: true, valign: "top" });
-s.addText("Clear UML · private state with validation · six meaningful hierarchies · polymorphism through seven patterns · integrity proven by 85 tests.",
+s.addText("Clear UML · private state with validation · six meaningful hierarchies · polymorphism through seven patterns · integrity proven by 117 tests.",
   { x: X0, y: 3.3, w: 11.5, h: 0.9, fontSize: 18, color: "E3F1EE", margin: 0, isTextBox: true, valign: "top" });
 s.addText("Questions?", { x: X0, y: 5.3, w: 5, h: 0.9, fontSize: 36, bold: true, color: COL.onDark, margin: 0, isTextBox: true });
-s.addText("Next steps: database storage · user logins with roles · lab-result workflow · web front-end",
+s.addText("Next steps: database storage · two-factor login · lab-result workflow · web front-end",
   { x: 4.6, y: 5.6, w: 8.133, h: 0.6, fontSize: 14, color: "E3F1EE", align: "right", margin: 0, isTextBox: true });
 
 // ---------------------------------------------------------------- write

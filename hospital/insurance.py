@@ -56,14 +56,14 @@ class PrivateInsurance(InsurancePlan):
                  excluded=(), consultation_copay=0):
         super().__init__(name, member_number)
         self.__coverage = require_fraction(coverage, "coverage")
-        self.__limit = to_money(annual_limit, "annual limit")
+        self.__limit = to_money(annual_limit, "annual limit", minimum=10_000, maximum=1_000_000_000)
         if not isinstance(valid_until, date):
             raise ValidationError("valid_until must be a date")
         self.__valid_until = valid_until
         if not all(isinstance(c, ServiceCategory) for c in excluded):
             raise ValidationError("excluded must contain ServiceCategory values")
         self.__excluded = frozenset(excluded)
-        self.__copay = to_money(consultation_copay, "co-pay", allow_zero=True)
+        self.__copay = to_money(consultation_copay, "co-pay", allow_zero=True, maximum=1_000_000)
         self.__used = ZERO
 
     @property

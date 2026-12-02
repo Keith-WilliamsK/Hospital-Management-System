@@ -81,10 +81,11 @@ class ConsultationService(BillableService):
 class LabTestService(BillableService):
     CATEGORY = ServiceCategory.LABORATORY
     URGENT_MULTIPLIER = Decimal("1.5")
+    MIN_PRICE, MAX_PRICE = 1_000, 5_000_000
 
     def __init__(self, test_name, price, urgent=False, at=None):
         super().__init__(f"Lab: {require_text(test_name, 'test name')}{' (urgent)' if urgent else ''}", at)
-        self.__price = to_money(price, "test price")
+        self.__price = to_money(price, "test price", minimum=self.MIN_PRICE, maximum=self.MAX_PRICE)
         self.__urgent = bool(urgent)
 
     def cost(self):
@@ -94,13 +95,14 @@ class LabTestService(BillableService):
 class ProcedureService(BillableService):
     CATEGORY = ServiceCategory.PROCEDURE
     THEATRE_RATE_PER_HOUR = Decimal("200000.00")
+    MIN_PRICE, MAX_PRICE = 10_000, 100_000_000
 
     def __init__(self, name, surgeon, base_price, theatre_hours, at=None):
         from .people import Surgeon
         if not isinstance(surgeon, Surgeon):
             raise AuthorizationError("procedures must be performed by a surgeon")
         super().__init__(f"Procedure: {require_text(name, 'procedure')} - {surgeon.name}", at)
-        self.__base = to_money(base_price, "procedure price")
+        self.__base = to_money(base_price, "procedure price", minimum=self.MIN_PRICE, maximum=self.MAX_PRICE)
         self.__hours = require_positive_int(theatre_hours, "theatre hours", maximum=24)
         surgeon._record_operation()
 

@@ -119,3 +119,56 @@ class TestStaffPolymorphism(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealisticData(unittest.TestCase):
+    """Inputs that look valid in shape but are not realistic must be refused."""
+
+    def test_phone_numbers(self):
+        from hospital import Patient
+        make = lambda ph: Patient("Ann Lee", date(1990, 1, 1), "F", ph)
+        for good in ["0772123456", "+256772123456", "256772123456", "0414 123 456", "0752-123-456"]:
+            with self.subTest(good=good):
+                make(good)
+        for bad in ["1234567890", "0000000000", "0777777777", "0912345678", "+256912345678", "07721234567"]:
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                make(bad)
+
+    def test_names(self):
+        for good in ["Dr. Ruth O'Neil-Nankya", "Sr. Agnes M. Nakato", "Jean-Paul Mugisha"]:
+            with self.subTest(good=good):
+                patient(good)
+        for bad in ["@@ ##", "Mary_Ann", "Mary!", "A.", "x" * 61, "-Mary"]:
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                patient(bad)
+
+    def test_national_id_format_and_sex(self):
+        patient(sex="F", national_id="CF90021412345A")
+        for nin, sex in [("ABCDEFGHIJKLMN", "F"), ("CM90021412345A", "F"), ("CF90021412345A", "M")]:
+            with self.subTest(nin=nin, sex=sex), self.assertRaises(ValidationError):
+                patient(sex=sex, national_id=nin)
+
+    def test_ages(self):
+        with self.assertRaises(ValidationError):
+            patient(dob=date(1890, 1, 1))                     # 136 years old
+        from hospital import Nurse
+        with self.assertRaises(ValidationError):
+            Nurse("Old Nurse", date(1940, 1, 1), "F", phone(), 1_500_000)   # over 75
+
+    def test_money_ranges(self):
+        from hospital import Doctor, LabTestService, Nurse
+        with self.assertRaises(InvalidAmountError):
+            Nurse("Low Pay", date(1990, 1, 1), "F", phone(), 1)
+        with self.assertRaises(InvalidAmountError):
+            Nurse("High Pay", date(1990, 1, 1), "F", phone(), 900_000_000)
+        with self.assertRaises(InvalidAmountError):
+            Doctor("Dr. Cheap", date(1980, 1, 1), "M", phone(), 5_000_000, "GP", "UMDPC-12345", 1)
+        for price in (1, 10_000_000_000):
+            with self.subTest(price=price), self.assertRaises(InvalidAmountError):
+                LabTestService("FBC", price)
+
+    def test_specialty_must_be_words(self):
+        from hospital import Doctor
+        Doctor("Dr. Okot", date(1980, 1, 1), "M", phone(), 5_000_000, "Obstetrics & Gynaecology", "UMDPC-12345", 50_000)
+        with self.assertRaises(ValidationError):
+            Doctor("Dr. Okot", date(1980, 1, 1), "M", phone(), 5_000_000, "123!!", "UMDPC-12345", 50_000)

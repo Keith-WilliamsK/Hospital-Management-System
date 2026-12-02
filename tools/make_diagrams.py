@@ -23,14 +23,28 @@ C = {
  "StaffMember": ("people", "abstract", ["- __staff_id : str", "- __base_salary : Decimal",
                  "- __department : Department"],
                  ["+ can_prescribe : bool", "+ can_dispense : bool", "+ can_write(entry_type) : bool",
-                  "+ *monthly_pay() : Decimal", "# _reset_period()", "+ close_pay_period() : Decimal"]),
+                  "+ can_operate, can_manage_staff : bool", "+ can_handle_front_desk : bool",
+                  "+ can_work_night_shifts : bool", "+ *monthly_pay() : Decimal", "# _reset_period()",
+                  "+ close_pay_period() : Decimal"]),
  "Doctor": ("people", "", ["- __specialty : str", "- __license : str", "- __fee : Decimal",
             "- __consultations : int"],
             ["+ can_prescribe = True", "+ can_write() = all", "+ monthly_pay()", "# _record_consultation()"]),
  "Surgeon": ("people", "", ["- __operations : int"], ["+ monthly_pay() «extends»", "# _record_operation()"]),
- "Nurse": ("people", "", ["- __night_shifts : int", "MAX_NIGHT_SHIFTS = 15"],
-           ["+ record_night_shift()", "+ can_write() = vitals/notes", "+ monthly_pay()"]),
+ "Nurse": ("people", "", ["- __night_shifts : int", "- __shift_dates : set[date]", "MAX_NIGHT_SHIFTS = 15"],
+           ["+ record_night_shift(on)", "+ can_work_night_shifts = True", "+ can_write() = vitals/notes",
+            "+ monthly_pay()"]),
  "Pharmacist": ("people", "", ["- __license : str"], ["+ can_dispense = True", "+ monthly_pay()"]),
+ "Administrator": ("people", "", [], ["+ can_manage_staff = True", "+ can_handle_front_desk = True", "+ monthly_pay()"]),
+ "Receptionist": ("people", "", [], ["+ can_handle_front_desk = True", "+ monthly_pay()"]),
+ "UserAccount": ("infra", "", ["- __username : str", "- __salt, __hash : bytes", "- __staff : StaffMember",
+                 "- __active, __locked : bool", "- __failed : int", "MAX_FAILED_ATTEMPTS = 3"],
+                 ["+ verify(password) : bool", "+ status() : str", "# _register_failure()", "# _set_password(new)"]),
+ "Session": ("infra", "", ["- __account : UserAccount", "- __started_at : datetime", "- __open : bool"],
+             ["+ staff : StaffMember", "+ require(permission, action)", "# _close()"]),
+ "AccountManager": ("infra", "", ["- __accounts : dict[str, UserAccount]"],
+                    ["+ create_first_administrator(admin, user, pw)", "+ create_account(session, staff, user, pw)",
+                     "+ login(user, pw) : Session", "+ logout(session)", "+ reset_password(session, user, pw)",
+                     "+ set_active(session, user, active)"]),
  "MedicalRecord": ("clinical", "append-only", ["- __patient : Patient", "- __entries : list[ClinicalEntry]"],
                    ["+ add_entry(author, type, text, code)", "+ record_vitals(author, vitals)",
                     "+ diagnoses() : tuple", "+ summary() : str"]),
@@ -155,6 +169,7 @@ def edge(a, b, kind, label="", t="", h=""):
 
 
 INHERITANCE = [("Patient", "Person"), ("StaffMember", "Person"), ("Doctor", "StaffMember"),
+               ("Administrator", "StaffMember"), ("Receptionist", "StaffMember"),
                ("Surgeon", "Doctor"), ("Nurse", "StaffMember"), ("Pharmacist", "StaffMember"),
                ("GeneralWard", "Ward"), ("PaediatricWard", "Ward"), ("MaternityWard", "Ward"),
                ("IntensiveCareUnit", "Ward"),
@@ -196,6 +211,11 @@ REL = [
  ("Invoice", "Patient", "assoc", "billed to", "0..*", "1"),
  ("Invoice", "InsurancePlan", "dep", "uses strategy", "", ""),
  ("EventBus", "EventListener", "agg", "notifies", "1", "0..*"),
+ ("AccountManager", "UserAccount", "comp", "holds", "1", "0..*"),
+ ("UserAccount", "StaffMember", "assoc", "login of", "0..1", "1"),
+ ("Session", "UserAccount", "assoc", "for", "0..*", "1"),
+ ("AccountManager", "Session", "dep", "creates", "", ""),
+ ("Hospital", "AccountManager", "comp", "", "1", "1"),
  ("Hospital", "Patient", "agg", "registers", "1", "0..*"),
  ("Hospital", "StaffMember", "agg", "employs", "1", "0..*"),
  ("Hospital", "Department", "comp", "", "1", "1..*"),
@@ -262,8 +282,8 @@ def render(filename, title, names, detailed=True, rankdir="BT", legend=True, ext
 
 GROUPS = [
     ("people", "People and medical records",
-     ["Person", "Patient", "StaffMember", "Doctor", "Surgeon", "Nurse", "Pharmacist",
-      "MedicalRecord", "ClinicalEntry", "VitalSigns"]),
+     ["Person", "Patient", "StaffMember", "Administrator", "Receptionist", "Doctor", "Surgeon", "Nurse",
+      "Pharmacist", "MedicalRecord", "ClinicalEntry", "VitalSigns"]),
     ("clinical", "Wards, admissions and appointments",
      ["Department", "Ward", "GeneralWard", "PaediatricWard", "MaternityWard", "IntensiveCareUnit",
       "Bed", "Admission", "Appointment", "Scheduler", "EmergencyQueue"]),
@@ -274,8 +294,8 @@ GROUPS = [
       "MedicationService", "InsurancePlan", "SelfPay", "PrivateInsurance", "GovernmentScheme",
       "Invoice", "InvoiceLine", "Payment"]),
     ("system", "System classes",
-     ["Hospital", "StateMachineMixin", "EventBus", "EventListener", "AuditLog", "NotificationChannel",
-      "SmsNotifier", "EmailNotifier"]),
+     ["Hospital", "AccountManager", "UserAccount", "Session", "StateMachineMixin", "EventBus", "EventListener",
+      "AuditLog", "NotificationChannel", "SmsNotifier", "EmailNotifier"]),
 ]
 # The few links drawn between groups in the overview (all others are in the detailed diagrams).
 CROSS_LINKS = {("Appointment", "Patient"), ("Appointment", "Doctor"), ("Prescription", "Patient"),
@@ -423,18 +443,19 @@ if __name__ == "__main__":
     title = "Hospital Management System - Class Diagram (all classes)"
     overview_panels("class_diagram_overview", title, cols=2)          # report (landscape page)
     overview_panels("class_diagram_overview_wide", title, cols=3)     # slides (16:9)
-    render("uml_1_people_records", "UML 1 - People, staff hierarchy and medical records",
-           ["Person", "Patient", "StaffMember", "Doctor", "Surgeon", "Nurse", "Pharmacist",
+    render("uml_1_people_records", "UML 1 - People, staff roles and medical records",
+           ["Person", "Patient", "StaffMember", "Administrator", "Receptionist", "Doctor", "Surgeon", "Nurse",
+            "Pharmacist",
             "MedicalRecord", "ClinicalEntry", "VitalSigns", "InsurancePlan", "Department"])
     render("uml_2_clinical", "UML 2 - Clinical operations: wards, admissions, scheduling, pharmacy",
            ["Department", "Ward", "GeneralWard", "PaediatricWard", "MaternityWard", "IntensiveCareUnit",
             "Bed", "Admission", "Appointment", "Scheduler", "Pharmacy", "Drug", "StockBatch",
             "Prescription", "PrescriptionItem", "StateMachineMixin", "Patient", "Doctor"])
-    render("uml_3_billing_events", "UML 3 - Billing, insurance (Strategy), events (Observer) and the Hospital facade",
+    render("uml_3_billing_events", "UML 3 - Billing, insurance, events, staff logins and the Hospital facade",
            ["BillableService", "ConsultationService", "LabTestService", "ProcedureService", "BedStayService",
             "MedicationService", "InsurancePlan", "SelfPay", "PrivateInsurance", "GovernmentScheme",
             "Invoice", "InvoiceLine", "Payment", "StateMachineMixin", "EventBus", "EventListener",
             "AuditLog", "NotificationChannel", "SmsNotifier", "EmailNotifier", "Hospital", "EmergencyQueue",
-            "Patient"])
+            "Patient", "AccountManager", "UserAccount", "Session", "StaffMember"])
     state_diagram()
     print("diagrams written to", HERE)

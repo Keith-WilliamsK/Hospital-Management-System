@@ -6,11 +6,22 @@ from .events import EmailNotifier, SmsNotifier
 from .facilities import GeneralWard, IntensiveCareUnit, MaternityWard, PaediatricWard
 from .hospital import Hospital
 from .insurance import GovernmentScheme, PrivateInsurance
-from .people import Doctor, Nurse, Patient, Pharmacist, Surgeon
+from .people import Administrator, Doctor, Nurse, Patient, Pharmacist, Receptionist, Surgeon
 from .pharmacy import Drug
 from .services import ServiceCategory
 
 START = datetime(2026, 11, 30, 7, 30)      # a Monday morning
+
+# Demo logins (username -> password). For demonstrations only - real staff choose their own.
+DEMO_LOGINS = {
+    "admin": ("Mengo2026", "Administrator"),
+    "reception": ("Desk2026", "Receptionist"),
+    "okello": ("Clinic2026", "Doctor"),
+    "nankya": ("Clinic2026", "Doctor"),
+    "kato": ("Theatre2026", "Surgeon"),
+    "akello": ("Ward2026", "Nurse"),
+    "mugisha": ("Pills2026", "Pharmacist"),
+}
 
 
 def build_hospital(start=START):
@@ -24,6 +35,7 @@ def build_hospital(start=START):
     paeds = h.add_department("Paediatrics")
     obs = h.add_department("Obstetrics")
     pharmacy_dept = h.add_department("Pharmacy")
+    admin_dept = h.add_department("Administration")
 
     general = medicine.add_ward(GeneralWard("Medical Ward A", "MWA", 4))
     icu = surgery.add_ward(IntensiveCareUnit("Intensive Care", "ICU", 2))
@@ -41,7 +53,18 @@ def build_hospital(start=START):
     s["akello"] = h.hire(Nurse("Grace Akello", date(1992, 6, 15), "F", "0752700800", 1_800_000), medicine)
     s["mugisha"] = h.hire(Pharmacist("Paul Mugisha", date(1988, 11, 2), "M", "0782900100", 2_500_000,
                                      "PSU-20456"), pharmacy_dept)
+    s["admin"] = h.hire(Administrator("Esther Nalwoga", date(1983, 2, 17), "F", "0704600700", 4_000_000,
+                                      email="admin@mengohill.ug"), admin_dept)
+    s["reception"] = h.hire(Receptionist("Joan Nabukenya", date(1998, 10, 8), "F", "0755123987", 1_200_000),
+                            admin_dept)
     medicine.appoint_head(s["okello"])
+
+    # Logins: the administrator account is created first, then the administrator creates the others.
+    h.accounts.create_first_administrator(s["admin"], "admin", DEMO_LOGINS["admin"][0])
+    admin_session = h.accounts.login("admin", DEMO_LOGINS["admin"][0])
+    for key in ("reception", "okello", "nankya", "kato", "akello", "mugisha"):
+        h.accounts.create_account(admin_session, s[key], key, DEMO_LOGINS[key][0])
+    h.accounts.logout(admin_session)
     surgery.appoint_head(s["kato"])
 
     p = {}

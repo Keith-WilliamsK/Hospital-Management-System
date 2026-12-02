@@ -158,6 +158,21 @@ class Scheduler:
                        if a.doctor is doctor and a.start.date() == day and a.is_active),
                       key=lambda a: a.start)
 
+    def is_free(self, doctor, start, end) -> bool:
+        """True if the doctor has no active appointment overlapping [start, end)."""
+        return not any(a.doctor is doctor and a.is_active and a.overlaps(start, end) for a in self.__appointments)
+
+    def free_doctors(self, doctors, start, duration_minutes=30):
+        """The doctors (from the given list) who are free for the whole appointment."""
+        end = start + timedelta(minutes=duration_minutes)
+        return [d for d in doctors if self.is_free(d, start, end)]
+
+    def is_open(self, start, duration_minutes=30) -> bool:
+        """True if an appointment at this time would fall inside clinic hours."""
+        end = start + timedelta(minutes=duration_minutes)
+        return (start.weekday() in self.WORKING_DAYS and start.time() >= self.OPENING
+                and end.time() <= self.CLOSING and end.date() == start.date())
+
     def free_slots(self, doctor, day, length=30):
         """Start times on `day` when `doctor` could take a `length`-minute appointment."""
         slots, cursor = [], datetime.combine(day, self.OPENING)

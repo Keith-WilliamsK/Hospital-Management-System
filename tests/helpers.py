@@ -4,7 +4,7 @@ from itertools import count
 from hospital import Doctor, Nurse, Patient, Pharmacist, Surgeon
 from hospital.demo_data import build_hospital
 
-_phone = count(700000000)
+_phone = count(701000000)   # realistic Ugandan numbers: 0701000000, 0701000001, ...
 
 
 def phone():

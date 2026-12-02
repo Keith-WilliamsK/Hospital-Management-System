@@ -1,8 +1,9 @@
 """Hospital Management System - an object-oriented model of a hospital."""
+from .accounts import AccountManager, Session, UserAccount
 from .admissions import Admission, AdmissionStatus
 from .billing import Invoice, InvoiceLine, InvoiceStatus, Payment, PaymentMethod
 from .events import AuditLog, EmailNotifier, Event, EventBus, EventListener, SmsNotifier
-from .exceptions import (AllergyConflictError, AuthorizationError, CapacityError,
+from .exceptions import (AllergyConflictError, AuthenticationError, AuthorizationError, CapacityError,
                          DuplicateRecordError, HospitalError, InsufficientStockError,
                          InvalidAmountError, InvalidStateTransitionError, OverpaymentError,
                          SchedulingConflictError, ValidationError)
@@ -11,7 +12,8 @@ from .facilities import (Bed, Department, GeneralWard, IntensiveCareUnit, Matern
 from .clock import SimulatedClock
 from .hospital import Hospital
 from .insurance import GovernmentScheme, InsurancePlan, PrivateInsurance, SelfPay
-from .people import Doctor, Nurse, Patient, Person, Pharmacist, StaffMember, Surgeon
+from .people import (Administrator, Doctor, Nurse, Patient, Person, Pharmacist, Receptionist,
+                     StaffMember, Surgeon)
 from .pharmacy import Drug, Pharmacy, Prescription, PrescriptionItem, PrescriptionStatus
 from .records import ClinicalEntry, EntryType, MedicalRecord, VitalSigns
 from .scheduling import Appointment, AppointmentStatus, Scheduler

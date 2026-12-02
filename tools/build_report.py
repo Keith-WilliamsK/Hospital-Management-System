@@ -195,8 +195,17 @@ para("Since this is not a real hospital, we made the following assumptions. Most
 numbered([
     "All amounts are in Uganda Shillings and are stored using Python's Decimal type instead of float, so that "
     "money calculations are exact.",
-    "A phone number has 10 to 13 digits. A national ID is optional (children may not have one) but must be "
-    "unique when given. Staff must be at least 18 years old.",
+    "Phone numbers must be real Ugandan numbers (07..., 03..., 04... or +256...). Names may only contain "
+    "letters, spaces, hyphens, apostrophes and full stops. A national ID is optional (children may not have "
+    "one), but when given it must follow the Ugandan format (CM for males or CF for females, then 12 letters or "
+    "digits), match the person's sex and be unique.",
+    "Patients can be up to 120 years old. Staff must be between 18 and 75 years old.",
+    "Amounts must be realistic: for example a salary between UGX 150,000 and 50,000,000, a consultation fee "
+    "between 5,000 and 1,000,000 and a lab test between 1,000 and 5,000,000.",
+    "Only hospital staff use the system, and each staff member logs in with a username and password. An "
+    "administrator registers staff and creates their logins. Patients do not log in.",
+    "When booking, the receptionist can let the system assign a free doctor: the earliest free one, or the one "
+    "with the fewest appointments that day, optionally of a given specialty.",
     "Clinics run from Monday to Saturday, 08:00 to 17:00. Appointments last between 1 and 120 minutes and must "
     "be booked in the future.",
     "A consultation costs the doctor's fee, with a 50% surcharge outside clinic hours or on Sunday. Urgent lab "
@@ -228,7 +237,7 @@ table([
     ["Department", "name, staff, wards, head", "add_staff(), add_ward(), appoint_head()"],
     ["Ward (abstract) and 4 subclasses", "name, code, beds, daily rate", "free_beds(), check_admissible()"],
     ["Bed", "ward, number, occupant", "is_free, _occupy(), _release()"],
-    ["Appointment, Scheduler", "patient, doctor, start time, duration", "check_in(), complete(), cancel(), book()"],
+    ["Appointment, Scheduler", "patient, doctor, start time, duration", "check_in(), complete(), cancel(), book(), free_doctors()"],
     ["Admission", "patient, doctor, bed, admission time", "transfer(), discharge()"],
     ["Drug, StockBatch, Pharmacy", "price, batch number, quantity, expiry date", "receive_stock(), dispense()"],
     ["Prescription", "patient, prescriber, items", "cancel()"],
@@ -236,7 +245,10 @@ table([
     ["InsurancePlan (abstract) and 3 subclasses", "name, member number, limits", "insurer_share()"],
     ["Invoice, InvoiceLine, Payment", "patient, lines, payments", "add(), issue(), pay(), void()"],
     ["EmergencyQueue", "waiting patients ordered by urgency", "add(), next_patient()"],
-    ["Hospital", "patients, staff, departments, invoices", "register_patient(), admit(), generate_invoice()"],
+    ["Administrator, Receptionist", "(inherited staff data)", "can_manage_staff, can_handle_front_desk"],
+    ["UserAccount", "username, password hash, staff member, locked", "verify(), status()"],
+    ["Session, AccountManager", "logged-in account / all accounts", "require(), login(), logout(), create_account()"],
+    ["Hospital", "patients, staff, departments, invoices", "register_patient(), register_staff(), admit(), generate_invoice()"],
 ], widths=[1.8, 2.4, 2.3], title="Main classes of the system")
 
 h2("4.2 Relationships between classes")
@@ -248,13 +260,14 @@ para("Inheritance is used when a class is a more specific kind of another class.
      "insurance plans from InsurancePlan.")
 para("Composition is used when one object cannot exist without the object that owns it. A MedicalRecord is "
      "created together with its Patient (1 to 1), a Ward creates its own Beds (1 to 1..200), and an Invoice "
-     "owns its InvoiceLines and Payments (1 to 0..*).")
+     "owns its InvoiceLines and Payments (1 to 0..*). The AccountManager owns the UserAccounts (1 to 0..*).")
 para("Aggregation is used when the parts can exist on their own. A Department groups staff members and wards "
      "(1 to 0..*), but if the department is removed the staff still exist. The Hospital holds its registered "
      "patients in the same way.")
 para("Association is used for objects that refer to each other but are independent. An Appointment is "
      "linked to exactly one Patient and one Doctor, while a doctor can have many appointments (0..* to 1). "
-     "A Patient may have zero or one InsurancePlan (0..* to 0..1).")
+     "A Patient may have zero or one InsurancePlan (0..* to 0..1), and each StaffMember has at most one "
+     "UserAccount (1 to 0..1).")
 para("Dependency is used when a class only uses another class inside a method. For example, Invoice uses "
      "the patient's InsurancePlan when it is issued, and Appointment creates a ConsultationService when it is "
      "completed.")
@@ -318,7 +331,15 @@ table([
     ["A temperature of 60 °C", "ValidationError: temperature must be between 30 and 45"],
     ["A negative or non-numeric payment", "InvalidAmountError: amount must be greater than zero"],
     ["A national ID that is already registered", "DuplicateRecordError: already registered"],
+    ["Phone number \"1234567890\" or \"0000000000\"", "ValidationError: invalid phone number"],
+    ["A male-format national ID (CM...) for a female", "ValidationError: national ID does not match sex"],
+    ["A staff salary of UGX 1", "InvalidAmountError: salary is unrealistically low"],
 ], widths=[2.8, 3.7], title="Examples of rejected input")
+para("Encapsulation also protects the staff logins. A UserAccount never stores the password itself, only a "
+     "salted hash of it in a private attribute, and the only way to check a password is the verify() method. "
+     "After three wrong passwords the account locks, and only an administrator can reset it. Logging in returns a "
+     "Session object, and every action first calls session.require() with the permission it needs, so a "
+     "receptionist, for example, cannot prescribe even if they find a way to call the function.")
 para("For abstraction, we made Person, StaffMember, Ward, BillableService, InsurancePlan, EventListener and "
      "NotificationChannel abstract base classes using Python's abc module. They cannot be created directly and "
      "they force their subclasses to implement certain methods. We also created a Hospital class that acts as "
@@ -331,7 +352,9 @@ h1("6. Milestone Three: Inheritance and Code Reusability")
 para("Our main inheritance hierarchy is the one for people:")
 code("Person (abstract)\n"
      " |-- Patient\n"
-     " |-- StaffMember (abstract)\n"
+ " |-- StaffMember (abstract)\n"
+     "      |-- Administrator\n"
+     "      |-- Receptionist\n"
      "      |-- Doctor\n"
      "      |    |-- Surgeon\n"
      "      |-- Nurse\n"
@@ -386,6 +409,7 @@ table([
     ["can_write()", "Doctor (all entries), Nurse (vital signs and notes only), others (none)", "MedicalRecord"],
     ["_eligibility_problem()", "GeneralWard, PaediatricWard, MaternityWard, IntensiveCareUnit", "Ward, Hospital.admit()"],
     ["notify()", "AuditLog, SmsNotifier, EmailNotifier", "EventBus"],
+    ["can_prescribe, can_dispense, can_manage_staff, ...", "Each staff role answers differently", "Session.require(), menus"],
 ], widths=[1.5, 3.4, 1.6], title="Polymorphic methods in the system")
 para("This makes the system easy to extend. If the hospital wanted to add physiotherapy, we would only need "
      "to write a new PhysioService class with its own cost() method. The invoice, the insurance plans and the "
@@ -407,10 +431,14 @@ table([
     ["A prescription is dispensed completely or not at all", "Pharmacy.dispense()"],
     ["A drug cannot be prescribed to a patient who is allergic to it", "Prescription"],
     ["A doctor or patient cannot have two appointments at the same time", "Scheduler.book()"],
+    ["The front desk is only offered doctors who are actually free (least busy first)", "Hospital.free_doctors()"],
     ["A bed can hold only one patient, and a patient can only have one active admission", "Bed, Hospital.admit()"],
     ["Status changes must follow the allowed order (see Figure 5)", "StateMachineMixin"],
     ["Medical record entries cannot be edited or deleted", "MedicalRecord, ClinicalEntry"],
     ["Only the right staff can diagnose, prescribe, dispense or operate", "Staff classes and their permissions"],
+    ["Only staff can log in; each person can only perform their own role's actions", "AccountManager, Session"],
+    ["Three wrong passwords lock an account until an administrator resets it", "UserAccount"],
+    ["Unrealistic data (phone numbers, IDs, ages, amounts) is refused", "validators.py and the constructors"],
 ], widths=[4.3, 2.2], title="Data integrity rules")
 para("The status rules are an important part of this. For example, an appointment must be checked in and "
      "started before it can be completed, and a prescription that has already been dispensed cannot be "
@@ -424,23 +452,38 @@ result = [line for line in out.stderr.splitlines() if line.startswith("Ran ")]
 status = "all of them passed" if out.returncode == 0 else "some of them FAILED"
 para(f"We tested the system using Python's unittest module. The test suite contains "
      f"{result[0].split()[1] if result else '85'} tests and {status} when this report was generated. We also "
-     f"measured that the tests run about 94% of the program's code. Most tests try to break a rule (for "
+     f"measured that the tests run about 95% of the program's code. Most tests try to break a rule (for "
      f"example by overpaying an invoice) and check that it is refused. Many also check that nothing changed "
      f"after the refusal, for example that the stock level is the same as before. Table 5 shows how the tests "
      f"are organised.")
-table([
-    ["Test file", "Tests", "What is tested"],
-    ["test_people.py", "15", "Validation of people, read-only data, permissions and pay for each staff type"],
-    ["test_records.py", "8", "Who can write in the medical record, and vital sign checks"],
-    ["test_scheduling.py", "10", "Double booking, clinic hours and the appointment status order"],
-    ["test_inpatient.py", "12", "Ward rules, full wards, bed transfers and bed-day charges"],
-    ["test_pharmacy.py", "11", "Allergies, controlled drugs, expiry dates and stock levels"],
-    ["test_billing.py", "15", "Service prices, insurance plans, payments and overpayment"],
-    ["test_events_triage_hospital.py", "14", "Notifications, emergency queue order and a full patient journey"],
-], widths=[2.2, 0.6, 3.7], title="Organisation of the automated tests")
+import unittest as _ut
+_counts = {}
+def _walk(suite):
+    for t in suite:
+        if isinstance(t, _ut.TestSuite):
+            _walk(t)
+        else:
+            mod = t.id().split(".")[1]
+            _counts[mod] = _counts.get(mod, 0) + 1
+sys.path.insert(0, ROOT)
+_walk(_ut.defaultTestLoader.discover(os.path.join(ROOT, "tests"), top_level_dir=ROOT))
+_what = {
+    "test_people": "Validation of people, realistic data rules, permissions and pay for each staff type",
+    "test_accounts": "Logins, password rules, account locking, administrator powers and role permissions",
+    "test_records": "Who can write in the medical record, and vital sign checks",
+    "test_scheduling": "Double booking, clinic hours, appointment status order and assigning free doctors",
+    "test_inpatient": "Ward rules, full wards, bed transfers and bed-day charges",
+    "test_pharmacy": "Allergies, controlled drugs, expiry dates and stock levels",
+    "test_billing": "Service prices, insurance plans, payments and overpayment",
+    "test_events_triage_hospital": "Notifications, emergency queue order and a full patient journey",
+}
+table([["Test file", "Tests", "What is tested"]] +
+      [[f"{m}.py", str(_counts.get(m, 0)), d] for m, d in _what.items()],
+      widths=[2.2, 0.6, 3.7], title="Organisation of the automated tests")
 para("Besides the automated tests, the file main.py runs through each milestone and prints both the successful "
-     "actions and the actions that were refused. The file cli.py is a simple menu program that we will use in "
-     "the presentation, so that the examiner can try different inputs.")
+     "actions and the actions that were refused. The file cli.py is the interactive system: staff log in and see "
+     "only the actions of their role. We will use it in the presentation so that the examiner can try "
+     "different inputs.")
 
 # ---------------------------------------------------------------- conclusion
 h1("9. Conclusion")
@@ -450,15 +493,15 @@ para("In this project we designed and implemented a hospital management system u
      "problem. Polymorphism made the billing, payroll and notification parts simple and easy to extend. Finally, "
      "the integrity rules and the automated tests give us confidence that the system cannot be put into an "
      "invalid state.")
-para("If we continued the project, we would add a database so that data is saved between runs, a login system "
-     "for different staff roles, and a graphical or web interface built on the same classes.")
+para("If we continued the project, we would add a database so that data is saved between runs, two-factor "
+     "login for staff, and a graphical or web interface built on the same classes.")
 
 h1("10. Group Members and Contributions")
 table([
     ["No.", "Name", "Main contribution"],
     ["1", "[Member 1 full name]", "Introduction, assumptions, overall structure and Hospital class"],
     ["2", "[Member 2 full name]", "Class identification and UML diagrams (Milestone 1)"],
-    ["3", "[Member 3 full name]", "Encapsulation, validation and medical records (Milestone 2)"],
+    ["3", "[Member 3 full name]", "Encapsulation, validation, staff logins and medical records (Milestone 2)"],
     ["4", "[Member 4 full name]", "Inheritance hierarchies and design risk (Milestone 3)"],
     ["5", "[Member 5 full name]", "Polymorphism, billing and insurance (Milestone 4)"],
     ["6", "[Member 6 full name]", "Integrity rules, testing and the demonstration (Milestone 5)"],
@@ -467,7 +510,7 @@ table([
 h1("Appendix A: How to Run the Program")
 para("The program needs Python 3.8 or newer. No extra packages are required. From the project folder, run:")
 code("python main.py                                  # demonstration of each milestone\n"
-     "python cli.py                                   # interactive menu\n"
+     "python cli.py                                   # the system: staff log in (demo accounts: option 2)\n"
      "python -m unittest discover -s tests -t .       # run all tests")
 
 h1("Appendix B: Project Files")

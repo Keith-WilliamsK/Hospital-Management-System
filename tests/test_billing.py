@@ -32,7 +32,7 @@ class TestServicesPolymorphism(unittest.TestCase):
         with self.assertRaises(AuthorizationError):
             ProcedureService("x", doctor(), 1, 1)
         s = surgeon()
-        ProcedureService("x", s, 100, 1)
+        ProcedureService("x", s, 100_000, 1)
         self.assertEqual(s.operations_this_period, 1)
 
     def test_invalid_prices(self):
@@ -137,11 +137,11 @@ class TestInvoices(HospitalFixture, unittest.TestCase):
             inv.pay(1, PaymentMethod.CASH, "R")                                  # still draft
         inv.issue()
         with self.assertRaises(InvalidStateTransitionError):
-            inv.add(LabTestService("Late", 1))                                   # frozen
+            inv.add(LabTestService("Late", 10_000))                              # frozen
         inv.pay(1_000, PaymentMethod.CASH, "R")
         with self.assertRaises(ValidationError):
             inv.void("mistake")                                                  # has payments
-        clean = Invoice(self.p["amani"]); clean.add(LabTestService("X", 5))
+        clean = Invoice(self.p["amani"]); clean.add(LabTestService("X", 5_000))
         clean.void("Entered in error")
         self.assertEqual(clean.state, InvoiceStatus.VOID)
 
