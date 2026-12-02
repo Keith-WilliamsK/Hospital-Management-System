@@ -55,7 +55,8 @@ hospital_project/
 │   ├── hospital.py    Hospital facade
 │   └── demo_data.py   sample hospital for demo, console and tests
 ├── tests/             85 automated tests (94 % code coverage)
-└── docs/              diagrams (generated from make_diagrams.py) + reports
+├── docs/              diagrams (PNG), design report (.docx) and slides (.pptx)
+└── tools/             scripts that regenerate the diagrams, report and slides
 ```
 
 **Why separate the model (`hospital/`) from the interfaces (`main.py`, `cli.py`)?**

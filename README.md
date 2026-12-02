@@ -6,7 +6,7 @@ Design patterns used: **State machine (mixin), Strategy, Observer, Template Meth
 
 ## Requirements
 Python 3.8 or newer. No third-party packages are needed to run it.
-(Optional: `graphviz` to regenerate the diagrams, `python-docx` to regenerate the report, `coverage` to measure tests.)
+(Optional, only to regenerate files in `tools/`: Graphviz for the diagrams, `python-docx` for the report, Node.js with `pptxgenjs` for the slides.)
 
 ## Run
 ```bash
@@ -29,6 +29,7 @@ python3 -m unittest discover -s tests -t . -v     # 85 automated tests
 ## Structure
 ```
 hospital/      the system (model)       tests/   unit + end-to-end tests
-main.py        milestone demo           docs/    diagrams, report, diagram generator
+main.py        milestone demo           docs/    diagrams (PNG), report (.docx), slides (.pptx)
 cli.py         interactive console      EXPLANATION.md  design rationale
+                                        tools/   scripts that regenerate the diagrams, report and slides
 ```
