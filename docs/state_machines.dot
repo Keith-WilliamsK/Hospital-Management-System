@@ -1,0 +1,52 @@
+digraph S { graph [rankdir=LR, fontname="Helvetica", label="Life-cycle state machines (all enforced by StateMachineMixin - any other move raises InvalidStateTransitionError)", labelloc=t, fontsize=18, bgcolor=white, pad=0.3];
+node [shape=box, style="rounded,filled", fillcolor="#eef3fb", fontname="Helvetica", fontsize=11];
+edge [fontname="Helvetica", fontsize=9];
+subgraph cluster_0 { label="Appointment"; fontsize=14; style=rounded; color="#999999";
+"Appointment_start" [shape=point, width=0.15, fillcolor=black];
+"Appointment_start" -> "Appointment_SCHEDULED";
+"Appointment_SCHEDULED" [label="SCHEDULED", fillcolor="#eef3fb"];
+"Appointment_NO_SHOW" [label="NO_SHOW", fillcolor="#c8ebcb", peripheries=2];
+"Appointment_COMPLETED" [label="COMPLETED", fillcolor="#c8ebcb", peripheries=2];
+"Appointment_IN_PROGRESS" [label="IN_PROGRESS", fillcolor="#eef3fb"];
+"Appointment_CHECKED_IN" [label="CHECKED_IN", fillcolor="#eef3fb"];
+"Appointment_CANCELLED" [label="CANCELLED", fillcolor="#c8ebcb", peripheries=2];
+"Appointment_SCHEDULED" -> "Appointment_CHECKED_IN" [label="check_in()"];
+"Appointment_SCHEDULED" -> "Appointment_CANCELLED" [label="cancel()"];
+"Appointment_SCHEDULED" -> "Appointment_NO_SHOW" [label="mark_no_show()"];
+"Appointment_CHECKED_IN" -> "Appointment_IN_PROGRESS" [label="begin()"];
+"Appointment_CHECKED_IN" -> "Appointment_CANCELLED" [label="cancel()"];
+"Appointment_IN_PROGRESS" -> "Appointment_COMPLETED" [label="complete()"];
+}
+subgraph cluster_1 { label="Admission"; fontsize=14; style=rounded; color="#999999";
+"Admission_start" [shape=point, width=0.15, fillcolor=black];
+"Admission_start" -> "Admission_ADMITTED";
+"Admission_ADMITTED" [label="ADMITTED", fillcolor="#eef3fb"];
+"Admission_DISCHARGED" [label="DISCHARGED", fillcolor="#c8ebcb", peripheries=2];
+"Admission_ADMITTED" -> "Admission_ADMITTED" [label="transfer()"];
+"Admission_ADMITTED" -> "Admission_DISCHARGED" [label="discharge()"];
+}
+subgraph cluster_2 { label="Prescription"; fontsize=14; style=rounded; color="#999999";
+"Prescription_start" [shape=point, width=0.15, fillcolor=black];
+"Prescription_start" -> "Prescription_PENDING";
+"Prescription_DISPENSED" [label="DISPENSED", fillcolor="#c8ebcb", peripheries=2];
+"Prescription_PENDING" [label="PENDING", fillcolor="#eef3fb"];
+"Prescription_CANCELLED" [label="CANCELLED", fillcolor="#c8ebcb", peripheries=2];
+"Prescription_PENDING" -> "Prescription_DISPENSED" [label="Pharmacy.dispense()"];
+"Prescription_PENDING" -> "Prescription_CANCELLED" [label="cancel()"];
+}
+subgraph cluster_3 { label="Invoice"; fontsize=14; style=rounded; color="#999999";
+"Invoice_start" [shape=point, width=0.15, fillcolor=black];
+"Invoice_start" -> "Invoice_DRAFT";
+"Invoice_DRAFT" [label="DRAFT", fillcolor="#eef3fb"];
+"Invoice_VOID" [label="VOID", fillcolor="#c8ebcb", peripheries=2];
+"Invoice_PARTIALLY_PAID" [label="PARTIALLY_PAID", fillcolor="#eef3fb"];
+"Invoice_ISSUED" [label="ISSUED", fillcolor="#eef3fb"];
+"Invoice_PAID" [label="PAID", fillcolor="#c8ebcb", peripheries=2];
+"Invoice_DRAFT" -> "Invoice_ISSUED" [label="issue()"];
+"Invoice_DRAFT" -> "Invoice_VOID" [label="void()"];
+"Invoice_ISSUED" -> "Invoice_PARTIALLY_PAID" [label="pay(part)"];
+"Invoice_ISSUED" -> "Invoice_PAID" [label="pay(all) / fully insured"];
+"Invoice_ISSUED" -> "Invoice_VOID" [label="void() if no payments"];
+"Invoice_PARTIALLY_PAID" -> "Invoice_PAID" [label="pay(rest)"];
+}
+}
